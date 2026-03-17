@@ -1,0 +1,49 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [ master ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Deploy to EC2
+      uses: appleboy/ssh-action@master
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ${{ secrets.EC2_USERNAME }}
+        key: ${{ secrets.EC2_PRIVATE_KEY }}
+        script: |
+          set -e  # Exit on error
+          cd /var/www/html/zippton_backend
+          
+          echo "Pulling latest code..."
+          git checkout master
+          git fetch origin
+          git reset --hard origin/master
+          
+          echo "Installing dependencies..."
+          npm install --production
+          
+          echo "Checking for security vulnerabilities..."
+          npm audit fix --force || true
+          
+          echo "Restarting application..."
+          # Check if PM2 process exists, if not start it
+          if pm2 list | grep -q "app"; then
+            echo "Restarting existing PM2 process..."
+            pm2 restart all
+          else
+            echo "Starting new PM2 process..."
+            pm2 start npm --name "app" -- start
+          fi
+          
+          echo "Saving PM2 configuration..."
+          pm2 save
+          
+          echo "Deployment completed successfully!"
